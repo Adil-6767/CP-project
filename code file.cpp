@@ -210,5 +210,218 @@ void loadRequests(Request* a, int& n, int cap) {
         } catch (...) { cout << "  [Warning] Skipped invalid or duplicate request record." << endl; }
     }
 }
-# CP-project
+
+
+//Arham khan
+void addRequest(Request* a, int& n, int cap, Staff* s, int sn) {
+    cout << endl << "=== ADD REQUEST ===" << endl;
+    if (n >= cap) { cout << "  Error: storage full (" << cap << ")." << endl; return; }
+    Request r;
+    r.id = 1001;
+    for (int i = 0; i < n; i++) if (a[i].id >= r.id) r.id = a[i].id + 1;
+
+    int c = chooseCategory();
+    r.category = CAT[c];
+    r.desc = ask("Description: ");
+    r.reporter.id = askInt("Requester ID (1-99999): ", 1, 99999);
+    r.reporter.name = ask("Requester name: ");
+    r.reporter.dept = ask("Department: ");
+    do {
+        r.reporter.phone = ask("Phone (7-15 digits): ");
+    } while (!(digits(r.reporter.phone) && r.reporter.phone.size() >= 7 && r.reporter.phone.size() <= 15)
+             && (cout << "  Error: invalid phone." << endl));
+
+    r.priority = priorityFor(c);
+    cout << "Suggested priority: " << r.priority << " (" << PRI[r.priority - 1] << ")" << endl;
+    int p = askInt("Enter 1-4 to override, or 0 to keep: ", 0, 4);
+    if (p != 0) r.priority = p;
+    r.status = "Open"; r.staffId = -1; r.date = today();
+
+    if (r.priority == 1) {                       // Lab 2/4: nested decision
+        bool done = false;
+        for (int i = 0; i < sn && !done; i++) {
+            if (s[i].free && s[i].skill == r.category) {
+                s[i].free = false; r.staffId = s[i].id; setStatus(r, "Assigned"); done = true;
+                cout << "  CRITICAL: auto-assigned to " << s[i].name << "." << endl;
+            }
+        }
+        if (!done) cout << "  CRITICAL: no " << r.category << " staff free! Escalate to control room." << endl;
+    } else if (r.priority == 2) cout << "  HIGH priority: assign staff soon." << endl;
+    else cout << "  Request queued." << endl;
+
+    a[n++] = r;
+    cout << "  Request #" << r.id << " saved." << endl;
+}
+
+void displayAll(const Request* a, int n) {
+    if (n == 0) { cout << endl << "  No requests yet." << endl; return; }
+    header();
+    for (const Request* p = a; p < a + n; p++) printRow(*p);   // Lab 9: pointer traversal
+    cout << "  Total: " << n << " request(s)" << endl;
+}
+
+void searchMenu(const Request* a, int n) {
+    cout << endl << "=== SEARCH ===" << endl << " 1. By ID" << endl << " 2. By category" << endl << " 3. By status" << endl << " 4. By category + priority" << endl;
+    switch (askInt("Choose (1-4): ", 1, 4)) {
+        case 1: search(a, n, askInt("Request ID: ", 1, 999999)); break;               // int overload
+        case 2: search(a, n, CAT[chooseCategory()]); break;                            // string overload
+        case 3:
+            for (int i = 0; i < NS; i++) cout << "  " << i + 1 << ". " << STAT[i] << endl;
+            searchStatus(a, n, STAT[askInt("Choose status (1-4): ", 1, 4) - 1]); break;
+        case 4: {
+            string c = CAT[chooseCategory()];
+            search(a, n, c, askInt("Priority (1=Critical..4=Low): ", 1, 4));            // string+int overload
+        }
+    }
+}
+
+int pickRequest(const Request* a, int n) {       // asks for ID, returns index or -1
+    if (n == 0) { cout << "  No requests available." << endl; return -1; }
+    int i = findReq(a, n, askInt("Request ID: ", 1, 999999));
+    if (i < 0) cout << "  Error: request ID not found." << endl;
+    return i;
+}
+
+void updateRequest(Request* a, int n) {
+    cout << endl << "=== UPDATE REQUEST ===" << endl;
+    int i = pickRequest(a, n);
+    if (i < 0) return;
+    Request& r = a[i];
+    if (r.status == "Closed") { cout << "  Error: request is closed." << endl; return; }
+    cout << " 1. Mark In Progress" << endl << " 2. Change priority" << endl;
+    if (askInt("Choose (1-2): ", 1, 2) == 1) {
+        if (r.staffId == -1) cout << "  Error: assign staff first." << endl;
+        else if (r.status == "In Progress") cout << "  Already In Progress." << endl;
+        else { setStatus(r, "In Progress"); cout << "  Status updated." << endl; }
+    } else {
+        r.priority = askInt("New priority (1=Critical..4=Low): ", 1, 4);
+        cout << "  Priority updated." << endl;
+    }
+}
+
+void assignStaff(Request* a, int n, Staff* s, int sn) {
+    cout << endl << "=== ASSIGN STAFF ===" << endl;
+    int i = pickRequest(a, n);
+    if (i < 0) return;
+    Request& r = a[i];
+    if (r.status == "Closed") { cout << "  Error: request is closed." << endl; return; }
+    if (r.staffId != -1) { cout << "  Error: already assigned to staff " << r.staffId << "." << endl; return; }
+
+    int found = 0;
+    cout << "  Available " << r.category << " staff:" << endl;
+    for (int k = 0; k < sn; k++) if (s[k].free && s[k].skill == r.category) { cout << "    "; staffRow(s[k]); found++; }
+    if (!found) { cout << "  Error: no available staff." << endl; return; }
+
+    while (true) {
+        int id = askInt("Staff ID (0 to cancel): ", 0, 99999);
+        if (id == 0) { cout << "  Cancelled." << endl; return; }
+        int k = findStaff(s, sn, id);
+        if (k >= 0 && s[k].free && s[k].skill == r.category) {
+            s[k].free = false; r.staffId = id; setStatus(r, "Assigned");
+            cout << "  Assigned to " << s[k].name << "." << endl;
+            return;
+        }
+        cout << "  Error: pick an ID from the list." << endl;
+    }
+}
+
+void closeRequest(Request* a, int n, Staff* s, int sn) {
+    cout << endl << "=== CLOSE REQUEST ===" << endl;
+    int i = pickRequest(a, n);
+    if (i < 0) return;
+    if (a[i].status == "Closed") { cout << "  Error: already closed." << endl; return; }
+    setStatus(a[i], "Closed");
+    int k = findStaff(s, sn, a[i].staffId);
+    if (k >= 0) { s[k].free = true; cout << "  " << s[k].name << " is available again." << endl; }
+    cout << "  Request #" << a[i].id << " closed." << endl;
+}
+
+void staffMenu(Staff* s, int& sn) {
+    cout << endl << "=== STAFF ===" << endl << " 1. Add staff" << endl << " 2. Display staff" << endl;
+    if (askInt("Choose (1-2): ", 1, 2) == 2) {
+        cout << endl << left << setw(6) << "ID" << setw(22) << "Name" << setw(14) << "Skill" << "Status" << endl;
+        for (int i = 0; i < sn; i++) staffRow(s[i]);
+        return;
+    }
+    if (sn >= STAFF_CAP) { cout << "  Error: staff list full." << endl; return; }
+    int id = askInt("New staff ID (1-99999): ", 1, 99999);
+    if (findStaff(s, sn, id) >= 0) { cout << "  Error: staff ID already exists." << endl; return; }
+    string name = ask("Name: ");
+    s[sn++] = {id, name, CAT[chooseCategory()], true};
+    cout << "  Staff added." << endl;
+}
+
+// ---------------- Lab 4 / 8: 2D array report ----------------
+void printReport(ostream& out, const Request* a, int n, const Staff* s, int sn) {
+    int m[NC][NS] = {};                          // 2D: category x status
+    int byPri[4] = {};                           // 1D: priority totals
+    for (int i = 0; i < n; i++) {
+        m[indexOf(CAT, NC, a[i].category)][indexOf(STAT, NS, a[i].status)]++;
+        byPri[a[i].priority - 1]++;
+    }
+    out << endl << "============ CAMPUS OPERATIONS SUMMARY REPORT ============" << endl << "Total requests: " << n << endl << endl
+        << left << setw(15) << "Category";
+    for (int j = 0; j < NS; j++) out << setw(13) << STAT[j];
+    out << "Total" << endl << string(72, '-') << endl;
+    for (int i = 0; i < NC; i++) {               // nested loops
+        int row = 0;
+        out << left << setw(15) << CAT[i];
+        for (int j = 0; j < NS; j++) { out << setw(13) << m[i][j]; row += m[i][j]; }
+        out << row << endl;
+    }
+    out << endl << "By priority:" << endl;
+    for (int p = 0; p < 4; p++) out << "  " << left << setw(10) << PRI[p] << ": " << byPri[p] << endl;
+    int closed = countStatus(a, n, "Closed"), open = countStatus(a, n, "Open"), freeS = 0;
+    for (int i = 0; i < sn; i++) if (s[i].free) freeS++;
+    double pct = n > 0 ? 100.0 * closed / n : 0.0;                              // Lab 1: arithmetic
+    out << endl << "Closed: " << closed << " (" << fixed << setprecision(1) << pct << "%)" << endl;
+    out.unsetf(ios::fixed);
+    out << "Unassigned (Open): " << open << endl << "Staff available: " << freeS << " of " << sn
+        << endl << "==========================================================" << endl;
+}
+void report(const Request* a, int n, const Staff* s, int sn) {
+    printReport(cout, a, n, s, sn);
+    ofstream f("report.txt");
+    printReport(f, a, n, s, sn);
+    cout << "  Report saved to report.txt." << endl;
+}
+
+// ---------------- main ----------------
+int main() {
+    banner();
+    int cap = askInt("Maximum requests to manage (10-500): ", 10, 500);
+
+    // Lab 9: runtime-sized dynamic memory
+    Request* reqs = new (nothrow) Request[cap];
+    Staff* staff = new (nothrow) Staff[STAFF_CAP];
+    if (!reqs || !staff) { cout << "Memory allocation failed." << endl; delete[] reqs; delete[] staff; return 1; }
+
+    int n = 0, sn = 0;
+    loadStaff(staff, sn);
+    loadRequests(reqs, n, cap);
+    cout << "Loaded " << n << " request(s), " << sn << " staff." << endl;
+
+    int ch;
+    do {                                         // Lab 3: do-while menu loop
+        menu();
+        ch = askInt("Enter choice (1-9): ", 1, 9);
+        switch (ch) {
+            case 1: addRequest(reqs, n, cap, staff, sn); break;
+            case 2: displayAll(reqs, n); break;
+            case 3: searchMenu(reqs, n); break;
+            case 4: updateRequest(reqs, n); break;
+            case 5: assignStaff(reqs, n, staff, sn); break;
+            case 6: closeRequest(reqs, n, staff, sn); break;
+            case 7: staffMenu(staff, sn); break;
+            case 8: report(reqs, n, staff, sn); break;
+        }
+        save(reqs, n, staff, sn);                // auto-save after every action
+    } while (ch != 9);
+
+    delete[] reqs;                               // Lab 9: free memory
+    delete[] staff;
+    reqs = nullptr; staff = nullptr;
+    cout << "Goodbye. Stay safe!" << endl;
+    return 0;
+}
 
